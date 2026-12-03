@@ -49,6 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
   bindTeacherFormEvents();
   bindTeacherOrganizedViewEvents();
   bindTranslatorWorkflowEvents();
+  bindOtherStaffEvents();
   bindConfirmModalEvents();
   bindPrintButtons();
   loadAllData();
@@ -2002,6 +2003,52 @@ function buildDayGroupedPrintHtml(sortedList, mode) {
 // SCREEN 4: OTHER STAFF SCREEN (READ-ONLY)
 // ============================================================================
 
+function bindOtherStaffEvents() {
+  const printBtn = document.getElementById('print-other-staff-schedule-btn');
+  if (printBtn) {
+    printBtn.addEventListener('click', () => {
+      printOtherStaffTeacherSchedule();
+    });
+  }
+}
+
+function printOtherStaffTeacherSchedule() {
+  const teacherName = state.selectedOtherStaffTeacher;
+  if (!teacherName) return;
+
+  const rawList = state.schedules[teacherName] || [];
+  const sorted = sortConferencesChronologically(
+    rawList.map((c) => ({
+      ...c,
+      teacher: teacherName,
+      timeRange: formatTimeRange20Min(c.time)
+    }))
+  );
+
+  const nowStr = new Date().toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
+
+  const bodyHtml = sorted.length > 0
+    ? buildDayGroupedPrintHtml(sorted, 'teacher')
+    : `<div class="print-empty-msg">No conferences scheduled for ${escapeHtml(teacherName)}.</div>`;
+
+  const printArea = document.getElementById('print-area');
+  printArea.innerHTML = `
+    <div class="print-banner">
+      <h1 class="print-banner-title">AAEE Conferences &mdash; ${escapeHtml(teacherName)}</h1>
+    </div>
+    <div class="print-meta-bar">
+      <span><strong>Total Scheduled Conferences:</strong> ${sorted.length} (20-min slots)</span>
+      <span><strong>Printed:</strong> ${escapeHtml(nowStr)}</span>
+    </div>
+    ${bodyHtml}
+  `;
+
+  window.print();
+}
+
 function renderOtherStaffScreen() {
   const grid = document.getElementById('other-staff-teacher-grid');
   grid.innerHTML = '';
@@ -2285,3 +2332,4 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+```[cite: 7]
