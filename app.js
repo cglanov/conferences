@@ -10,7 +10,6 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz4gNYvyxCXV5AQ
 
 const CONSTANTS = {
   MAX_SLOTS: 24,
-  TARGET_PER_TEACHER: 22,
   APPOINTMENT_DURATION_MINUTES: 20,
   DAYS: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
   DAY_LABELS: {
@@ -30,8 +29,7 @@ const state = {
   portuguese: [],
   translators: [], // Array of { rowIndex, name, language: 'spanish'|'portuguese', appointments: [] }
   meta: {
-    maxSlotsPerTeacher: CONSTANTS.MAX_SLOTS,
-    targetConferencesPerTeacher: CONSTANTS.TARGET_PER_TEACHER
+    maxSlotsPerTeacher: CONSTANTS.MAX_SLOTS
   },
   activeScreen: 'screen-home',
   selectedTeacher: null,
@@ -51,7 +49,6 @@ document.addEventListener('DOMContentLoaded', () => {
   bindTranslatorWorkflowEvents();
   bindOtherStaffEvents();
   bindConfirmModalEvents();
-  bindPrintButtons();
   loadAllData();
 });
 
@@ -104,12 +101,6 @@ function bindNavigationEvents() {
     clearStatusBanner();
     renderOtherStaffScreen();
     navigateTo('screen-other-staff');
-  });
-
-  document.getElementById('nav-main-office-btn').addEventListener('click', () => {
-    clearStatusBanner();
-    renderMainOfficeScreen();
-    navigateTo('screen-main-office');
   });
 }
 
@@ -372,8 +363,6 @@ function applyServerData(data) {
     renderTranslatorOrganizedScheduleScreen();
   } else if (state.activeScreen === 'screen-other-staff') {
     renderOtherStaffScreen();
-  } else if (state.activeScreen === 'screen-main-office') {
-    renderMainOfficeScreen();
   }
 }
 
@@ -2129,7 +2118,7 @@ function renderOtherStaffTeacherDetail(teacherName) {
 }
 
 // ============================================================================
-// SCREEN 5: MAIN OFFICE & SECURITY DASHBOARD & 8.5" x 11" PRINT SYSTEM
+// CHRONOLOGICAL SORTING, TIME FORMATTING & SHARED HELPERS
 // ============================================================================
 
 function getAllFlattenedConferences() {
@@ -2142,103 +2131,6 @@ function getAllFlattenedConferences() {
   });
   return all;
 }
-
-function renderMainOfficeScreen() {
-  const all = getAllFlattenedConferences();
-  const totalScheduled = all.length;
-  const teacherCount = state.teachers.length;
-  const targetPerTeacher = state.meta.targetConferencesPerTeacher || CONSTANTS.TARGET_PER_TEACHER;
-  const denominator = teacherCount * targetPerTeacher;
-  const completionPct = denominator > 0 ? ((totalScheduled / denominator) * 100).toFixed(1) : '0.0';
-
-  const inPersonAll = all.filter((c) => c.modality === 'in-person');
-  const remoteCount = totalScheduled - inPersonAll.length;
-
-  const tueInPerson = inPersonAll.filter((c) => c.day === 'TUE').length;
-  const wedInPerson = inPersonAll.filter((c) => c.day === 'WED').length;
-  const thuInPerson = inPersonAll.filter((c) => c.day === 'THU').length;
-  const friInPerson = inPersonAll.filter((c) => c.day === 'FRI').length;
-
-  document.getElementById('kpi-total-scheduled').textContent = String(totalScheduled);
-  document.getElementById('kpi-completion-pct').textContent = `${completionPct}%`;
-
-  document.getElementById('kpi-total-inperson').textContent = String(inPersonAll.length);
-  document.getElementById('kpi-remote-subtext').textContent =
-    `${remoteCount} remote ${remoteCount === 1 ? 'conference' : 'conferences'} scheduled`;
-
-  document.getElementById('kpi-tue-inperson').textContent = String(tueInPerson);
-  document.getElementById('kpi-wed-inperson').textContent = String(wedInPerson);
-  document.getElementById('kpi-thu-inperson').textContent = String(thuInPerson);
-  document.getElementById('kpi-fri-inperson').textContent = String(friInPerson);
-}
-
-function bindPrintButtons() {
-  document.querySelectorAll('.btn-print-day').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const dayCode = btn.dataset.printDay;
-      printDayInPersonSchedule(dayCode);
-    });
-  });
-}
-
-function printDayInPersonSchedule(dayCode) {
-  const dayUpper = String(dayCode || '').toUpperCase();
-  const dayFullName = CONSTANTS.DAY_LABELS[dayUpper] || dayUpper;
-
-  const matching = getAllFlattenedConferences().filter(
-    (c) => c.day === dayUpper && c.modality === 'in-person'
-  );
-
-  const sorted = sortConferencesChronologically(matching);
-
-  const nowStr = new Date().toLocaleString([], {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  });
-
-  const rowsHtml = sorted.map((c) => `
-    <tr>
-      <td style="width: 18%; font-weight: 700;">${escapeHtml(c.time)}</td>
-      <td style="width: 44%;">${escapeHtml(c.name)}</td>
-      <td style="width: 38%;">${escapeHtml(c.teacher)}</td>
-    </tr>
-  `).join('');
-
-  const bodyContent = sorted.length > 0
-    ? `
-      <table class="print-table">
-        <thead>
-          <tr>
-            <th style="width: 18%;">Time</th>
-            <th style="width: 44%;">Conference Name</th>
-            <th style="width: 38%;">Classroom Teacher</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rowsHtml}
-        </tbody>
-      </table>
-    `
-    : `<div class="print-empty-msg">No in-person conferences scheduled for ${escapeHtml(dayFullName)}.</div>`;
-
-  const printArea = document.getElementById('print-area');
-  printArea.innerHTML = `
-    <div class="print-banner">
-      <h1 class="print-banner-title">AAEE Conferences &mdash; ${escapeHtml(dayFullName.toUpperCase())} IN-PERSON SCHEDULE</h1>
-    </div>
-    <div class="print-meta-bar">
-      <span><strong>Total In-Person Visitors:</strong> ${sorted.length}</span>
-      <span><strong>Printed:</strong> ${escapeHtml(nowStr)}</span>
-    </div>
-    ${bodyContent}
-  `;
-
-  window.print();
-}
-
-// ============================================================================
-// CHRONOLOGICAL SORTING, TIME FORMATTING & SHARED HELPERS
-// ============================================================================
 
 function parseTimeStringToMinutes(timeStr) {
   const match = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
@@ -2332,4 +2224,3 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
-
