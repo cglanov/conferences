@@ -75,6 +75,7 @@ document.addEventListener('DOMContentLoaded', () => {
   bindTranslatorWorkflowEvents();
   bindOtherStaffEvents();
   bindConfirmModalEvents();
+  bindCopyUrlEvents();
   loadAllData();
 });
 
@@ -372,7 +373,9 @@ function normalizeTranslatorsFromServer(rawTranslators) {
           }
           if (appt && typeof appt === 'object') {
             if (appt.raw) {
-              return parseAppointmentCsvString(String(appt.raw), appt.colIndex || aIdx + 3);
+              const parsed = parseAppointmentCsvString(String(appt.raw), appt.colIndex || aIdx + 3);
+              parsed.videoUrl = normalizeVideoUrl(appt.videoUrl);
+              return parsed;
             }
             return {
               raw: formatAppointmentCsvString(appt),
@@ -381,7 +384,8 @@ function normalizeTranslatorsFromServer(rawTranslators) {
               teacher: String(appt.teacher || '').trim(),
               modality: normalizeModality(appt.modality),
               day: String(appt.day || '').trim().toUpperCase(),
-              time: String(appt.time || '').trim()
+              time: String(appt.time || '').trim(),
+              videoUrl: normalizeVideoUrl(appt.videoUrl)
             };
           }
           return null;
@@ -470,6 +474,33 @@ function getRowModalityValue(row) {
   return 'remote';
 }
 
+function getRowVideoUrlValue(row) {
+  if (getRowModalityValue(row) !== 'remote {video call}') {
+    return '';
+  }
+  return normalizeVideoUrl(row.querySelector('.video-url-input')?.value || '');
+}
+
+function syncRowVideoUrlControls(row) {
+  const urlInput = row.querySelector('.video-url-input');
+  const copyBtn = row.querySelector('.btn-copy-url');
+  if (!urlInput || !copyBtn) return;
+
+  const val = normalizeVideoUrl(urlInput.value);
+  urlInput.title = val;
+  copyBtn.dataset.videoUrl = val;
+  copyBtn.disabled = !val;
+
+  if (!val) {
+    if (copyBtn._copyResetTimer) {
+      clearTimeout(copyBtn._copyResetTimer);
+      copyBtn._copyResetTimer = null;
+    }
+    copyBtn.classList.remove('copied');
+    copyBtn.textContent = 'Copy URL';
+  }
+}
+
 function captureRowState(row) {
   return {
     day: row.querySelector('.day-select').value,
@@ -478,6 +509,7 @@ function captureRowState(row) {
     name: row.querySelector('.name-input').value,
     ampm: row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM',
     modality: getRowModalityValue(row),
+    videoUrl: row.querySelector('.video-url-input')?.value || '',
     spanish: row.querySelector('.chk-spanish').checked,
     portuguese: row.querySelector('.chk-portuguese').checked,
     languageLine: row.querySelector('.chk-language-line').checked
@@ -552,6 +584,7 @@ function serializeTeacherFormState() {
       ampm: row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM',
       name: row.querySelector('.name-input').value.trim(),
       modality: getRowModalityValue(row),
+      videoUrl: getRowVideoUrlValue(row),
       spanish: row.querySelector('.chk-spanish').checked,
       portuguese: row.querySelector('.chk-portuguese').checked,
       languageLine: row.querySelector('.chk-language-line').checked
@@ -622,6 +655,7 @@ function buildConferenceRowElement(entry) {
   const modalityVal = normalizeModality(entry ? entry.modality : 'in-person');
   const isRemote = isRemoteModality(modalityVal);
   const remoteSubtype = getRemoteSubtype(modalityVal);
+  const videoUrlVal = remoteSubtype === 'video call' ? normalizeVideoUrl(entry ? entry.videoUrl : '') : '';
   const translatorVal = entry ? entry.translator : 'no translator';
 
   const row = document.createElement('div');
@@ -698,7 +732,7 @@ function buildConferenceRowElement(entry) {
       <span class="field-error-hint name-error-hint hidden"></span>
     </div>
 
-    <!-- 7. Modality Graphic Toggle + Remote Subtype ('phone' / 'video call') -->
+    <!-- 7. Modality Graphic Toggle + Remote Subtype ('phone' / 'video call') + Video Call URL -->
     <div class="modality-cell">
       <div class="modality-switch" role="group" aria-label="Meeting Modality">
         <button type="button" class="modality-option ${!isRemote ? 'active' : ''}" data-modality="in-person">in-person</button>
@@ -707,6 +741,23 @@ function buildConferenceRowElement(entry) {
       <div class="remote-subtype-switch ${isRemote ? '' : 'hidden'}" role="group" aria-label="Remote Meeting Type">
         <button type="button" class="remote-subtype-option ${remoteSubtype === 'phone' ? 'active' : ''}" data-remote-type="phone">phone</button>
         <button type="button" class="remote-subtype-option ${remoteSubtype === 'video call' ? 'active' : ''}" data-remote-type="video call">video call</button>
+      </div>
+      <div class="video-url-wrap ${remoteSubtype === 'video call' ? '' : 'hidden'}">
+        <input
+          type="url"
+          class="video-url-input"
+          placeholder="Paste video call URL"
+          value="${escapeHtml(videoUrlVal)}"
+          title="${escapeHtml(videoUrlVal)}"
+          aria-label="Video Call URL"
+        />
+        <button
+          type="button"
+          class="btn-copy-url"
+          data-video-url="${escapeHtml(videoUrlVal)}"
+          ${videoUrlVal ? '' : 'disabled'}
+          aria-label="Copy video call URL"
+        >Copy URL</button>
       </div>
       <span class="field-error-hint modality-error-hint hidden"></span>
     </div>
@@ -748,6 +799,7 @@ function buildConferenceRowElement(entry) {
   `;
 
   attachRowEventListeners(row);
+  syncRowVideoUrlControls(row);
   updateRowConfirmedState(row);
   return row;
 }
@@ -969,6 +1021,7 @@ function isRowPopulated(row) {
   const nameVal = row.querySelector('.name-input').value.trim();
   const activeAmpm = row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM';
   const activeModality = getRowModalityValue(row);
+  const videoUrlVal = normalizeVideoUrl(row.querySelector('.video-url-input')?.value || '');
   const chkSpanish = row.querySelector('.chk-spanish').checked;
   const chkPortuguese = row.querySelector('.chk-portuguese').checked;
   const chkLanguageLine = row.querySelector('.chk-language-line').checked;
@@ -980,6 +1033,7 @@ function isRowPopulated(row) {
     dayVal !== 'WED' ||
     activeAmpm !== 'PM' ||
     activeModality !== 'in-person' ||
+    videoUrlVal !== '' ||
     chkSpanish ||
     chkPortuguese ||
     chkLanguageLine
@@ -1001,6 +1055,8 @@ function resetConferenceRowToEmpty(row) {
   const modalityBtns = row.querySelectorAll('.modality-option');
   const remoteSubtypeSwitch = row.querySelector('.remote-subtype-switch');
   const remoteSubtypeBtns = row.querySelectorAll('.remote-subtype-option');
+  const videoUrlWrap = row.querySelector('.video-url-wrap');
+  const videoUrlInput = row.querySelector('.video-url-input');
   const chkSpanish = row.querySelector('.chk-spanish');
   const chkPortuguese = row.querySelector('.chk-portuguese');
   const chkLanguageLine = row.querySelector('.chk-language-line');
@@ -1020,6 +1076,9 @@ function resetConferenceRowToEmpty(row) {
 
   remoteSubtypeBtns.forEach((btn) => btn.classList.remove('active'));
   remoteSubtypeSwitch.classList.add('hidden');
+  if (videoUrlInput) videoUrlInput.value = '';
+  if (videoUrlWrap) videoUrlWrap.classList.add('hidden');
+  syncRowVideoUrlControls(row);
   clearRowModalityValidationState(row);
 
   chkSpanish.checked = false;
@@ -1050,6 +1109,8 @@ function attachRowEventListeners(row) {
   const modalityBtns = row.querySelectorAll('.modality-option');
   const remoteSubtypeSwitch = row.querySelector('.remote-subtype-switch');
   const remoteSubtypeBtns = row.querySelectorAll('.remote-subtype-option');
+  const videoUrlWrap = row.querySelector('.video-url-wrap');
+  const videoUrlInput = row.querySelector('.video-url-input');
   const chkSpanish = row.querySelector('.chk-spanish');
   const chkPortuguese = row.querySelector('.chk-portuguese');
   const chkLanguageLine = row.querySelector('.chk-language-line');
@@ -1069,6 +1130,9 @@ function attachRowEventListeners(row) {
   guardTextInputBeforeInput(hourInput);
   guardTextInputBeforeInput(minuteInput);
   guardTextInputBeforeInput(nameInput);
+  if (videoUrlInput) {
+    guardTextInputBeforeInput(videoUrlInput);
+  }
 
   cancelBtn.addEventListener('click', async () => {
     if (isExistingConferenceCancelLocked(row)) {
@@ -1187,6 +1251,9 @@ function attachRowEventListeners(row) {
       } else {
         remoteSubtypeBtns.forEach((b) => b.classList.remove('active'));
         remoteSubtypeSwitch.classList.add('hidden');
+        if (videoUrlInput) videoUrlInput.value = '';
+        if (videoUrlWrap) videoUrlWrap.classList.add('hidden');
+        syncRowVideoUrlControls(row);
         clearRowModalityValidationState(row);
       }
 
@@ -1204,11 +1271,47 @@ function attachRowEventListeners(row) {
       }
       remoteSubtypeBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
+
+      if (btn.dataset.remoteType === 'video call') {
+        if (videoUrlWrap) videoUrlWrap.classList.remove('hidden');
+      } else {
+        if (videoUrlInput) videoUrlInput.value = '';
+        if (videoUrlWrap) videoUrlWrap.classList.add('hidden');
+      }
+      syncRowVideoUrlControls(row);
+
       clearRowModalityValidationState(row);
       updateRowConfirmedState(row);
       syncCancelButtonVisibility(row);
     });
   });
+
+  if (videoUrlInput) {
+    videoUrlInput.addEventListener('input', async () => {
+      if (isExistingConferenceEditLocked(row)) {
+        videoUrlInput.value = row._lastConfirmedState.videoUrl;
+        syncRowVideoUrlControls(row);
+        videoUrlInput.blur();
+        const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+        if (confirmed) videoUrlInput.focus();
+        return;
+      }
+      syncRowVideoUrlControls(row);
+      updateRowConfirmedState(row);
+      syncCancelButtonVisibility(row);
+    });
+
+    videoUrlInput.addEventListener('blur', () => {
+      if (isExistingConferenceEditLocked(row)) return;
+      const trimmed = normalizeVideoUrl(videoUrlInput.value);
+      if (videoUrlInput.value !== trimmed) {
+        videoUrlInput.value = trimmed;
+      }
+      syncRowVideoUrlControls(row);
+      updateRowConfirmedState(row);
+      syncCancelButtonVisibility(row);
+    });
+  }
 
   // Mutually exclusive checkboxes: Spanish Translator, Portuguese Translator, Language Line
   const guardTranslatorCheckboxClick = (chk, otherA, otherB) => {
@@ -1356,6 +1459,7 @@ async function submitTeacherSchedule() {
     const hourInput = row.querySelector('.hour-input');
     const minuteInput = row.querySelector('.minute-input');
     const nameInput = row.querySelector('.name-input');
+    const videoUrlInput = row.querySelector('.video-url-input');
     const nameError = row.querySelector('.name-error-hint');
 
     if (/^\d$/.test(minuteInput.value.trim())) {
@@ -1409,6 +1513,14 @@ async function submitTeacherSchedule() {
       return;
     }
 
+    const videoUrl = activeModality === 'remote {video call}' && videoUrlInput
+      ? normalizeVideoUrl(videoUrlInput.value)
+      : '';
+    if (videoUrlInput) {
+      videoUrlInput.value = videoUrl;
+      syncRowVideoUrlControls(row);
+    }
+
     const activeAmpm = row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM';
     const isSpanish = row.querySelector('.chk-spanish').checked;
     const isPortuguese = row.querySelector('.chk-portuguese').checked;
@@ -1426,6 +1538,7 @@ async function submitTeacherSchedule() {
       ampm: activeAmpm,
       name: nameStr,
       modality: activeModality,
+      videoUrl,
       translator
     });
   });
@@ -1508,6 +1621,7 @@ function getCurrentTeacherConferencesForOrganizedView() {
     if (!slot.isValid || !nameStr) return;
 
     const modality = getRowModalityValue(row);
+    const videoUrl = getRowVideoUrlValue(row);
     const isSpanish = row.querySelector('.chk-spanish').checked;
     const isPortuguese = row.querySelector('.chk-portuguese').checked;
     const isLanguageLine = row.querySelector('.chk-language-line').checked;
@@ -1524,6 +1638,7 @@ function getCurrentTeacherConferencesForOrganizedView() {
       name: nameStr,
       teacher: teacherName,
       modality,
+      videoUrl,
       translator
     });
   });
@@ -1565,7 +1680,7 @@ function renderTeacherOrganizedScheduleScreen() {
     return;
   }
 
-  container.innerHTML = buildDayGroupedScheduleHtml(sorted, 'teacher');
+  container.innerHTML = buildDayGroupedScheduleHtml(sorted, 'teacher', { allowScheduleLookup: false });
 }
 
 function printTeacherOrganizedSchedule() {
@@ -1579,7 +1694,7 @@ function printTeacherOrganizedSchedule() {
   });
 
   const bodyHtml = sorted.length > 0
-    ? buildDayGroupedPrintHtml(sorted, 'teacher')
+    ? buildDayGroupedPrintHtml(sorted, 'teacher', { allowScheduleLookup: false })
     : `<div class="print-empty-msg">No conferences scheduled for ${escapeHtml(teacherName)}.</div>`;
 
   const printArea = document.getElementById('print-area');
@@ -1633,7 +1748,7 @@ function parseAppointmentCsvString(rawStr, colIndex = 3) {
     const modality = normalizeModality(parts[parts.length - 3]);
     const teacher = parts[parts.length - 4];
     const name = parts.slice(0, parts.length - 4).join(', ');
-    return { raw: rawStr, colIndex, name, teacher, modality, day, time };
+    return { raw: rawStr, colIndex, name, teacher, modality, day, time, videoUrl: '' };
   }
 
   if (parts.length === 4) {
@@ -1644,7 +1759,8 @@ function parseAppointmentCsvString(rawStr, colIndex = 3) {
       teacher: parts[1],
       modality: normalizeModality(parts[2]),
       day: '',
-      time: parts[3]
+      time: parts[3],
+      videoUrl: ''
     };
   }
 
@@ -1655,7 +1771,8 @@ function parseAppointmentCsvString(rawStr, colIndex = 3) {
     teacher: '',
     modality: 'in-person',
     day: '',
-    time: ''
+    time: '',
+    videoUrl: ''
   };
 }
 
@@ -1701,6 +1818,144 @@ function formatModalityBadgeLabel(val) {
   if (norm === 'remote {video call}') return 'Remote: Video Call';
   if (norm === 'remote') return 'Remote';
   return 'In-Person';
+}
+
+function normalizeVideoUrl(rawUrl) {
+  return String(rawUrl ?? '').trim();
+}
+
+function resolveConferenceVideoUrl(conf) {
+  if (!conf || normalizeModality(conf.modality) !== 'remote {video call}') {
+    return '';
+  }
+
+  const direct = normalizeVideoUrl(conf.videoUrl);
+  if (direct) return direct;
+
+  const targetKey = buildConferenceMatchKey(conf);
+  if (!targetKey || targetKey === '|||') return '';
+
+  const teacherName = String(conf.teacher || '').trim();
+  if (teacherName && Array.isArray(state.schedules[teacherName])) {
+    const match = state.schedules[teacherName].find(
+      (entry) => buildConferenceMatchKey({ ...entry, teacher: teacherName }) === targetKey
+    );
+    const found = match ? normalizeVideoUrl(match.videoUrl) : '';
+    if (found) return found;
+  } else {
+    for (let i = 0; i < state.teachers.length; i++) {
+      const tName = state.teachers[i];
+      const list = state.schedules[tName] || [];
+      const match = list.find(
+        (entry) => buildConferenceMatchKey({ ...entry, teacher: tName }) === targetKey
+      );
+      const found = match ? normalizeVideoUrl(match.videoUrl) : '';
+      if (found) return found;
+    }
+  }
+
+  const langLists = [state.spanish, state.portuguese];
+  for (let i = 0; i < langLists.length; i++) {
+    const match = langLists[i].find((entry) => buildConferenceMatchKey(entry) === targetKey);
+    const found = match ? normalizeVideoUrl(match.videoUrl) : '';
+    if (found) return found;
+  }
+
+  return '';
+}
+
+function renderModalityWithUrlHtml(modality, videoUrl = '') {
+  const normModality = normalizeModality(modality);
+  const modalityLabel = formatModalityBadgeLabel(normModality);
+  const modalityClass = isRemoteModality(normModality) ? 'remote' : 'in-person';
+  const badgeHtml = `<span class="modality-badge ${modalityClass}">${modalityLabel}</span>`;
+
+  if (normModality !== 'remote {video call}') {
+    return badgeHtml;
+  }
+
+  const cleanUrl = normalizeVideoUrl(videoUrl);
+  if (cleanUrl) {
+    return `
+      <div class="modality-with-url">
+        ${badgeHtml}
+        <button
+          type="button"
+          class="btn-copy-url"
+          data-video-url="${escapeHtml(cleanUrl)}"
+          aria-label="Copy video call URL"
+        >Copy URL</button>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="modality-with-url">
+      ${badgeHtml}
+      <span class="video-url-missing-tag">No URL yet</span>
+    </div>
+  `;
+}
+
+function bindCopyUrlEvents() {
+  document.addEventListener('click', (e) => {
+    const copyBtn = e.target.closest('.btn-copy-url');
+    if (!copyBtn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handleCopyUrlButtonClick(copyBtn);
+  });
+}
+
+async function handleCopyUrlButtonClick(btn) {
+  if (!btn || btn.disabled) return;
+  const url = normalizeVideoUrl(btn.dataset.videoUrl);
+  if (!url) return;
+
+  const copied = await copyTextToClipboard(url);
+  if (!copied) {
+    showStatusBanner('Unable to copy URL automatically. Please copy the link manually.', 'error');
+    return;
+  }
+
+  if (btn._copyResetTimer) {
+    clearTimeout(btn._copyResetTimer);
+  }
+  btn.classList.add('copied');
+  btn.textContent = 'Copied!';
+  btn._copyResetTimer = setTimeout(() => {
+    btn.classList.remove('copied');
+    btn.textContent = 'Copy URL';
+    btn._copyResetTimer = null;
+  }, 1800);
+}
+
+async function copyTextToClipboard(text) {
+  if (!text) return false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      // Fall through to legacy execCommand fallback
+    }
+  }
+  try {
+    const temp = document.createElement('textarea');
+    temp.value = text;
+    temp.setAttribute('readonly', '');
+    temp.style.position = 'fixed';
+    temp.style.top = '-9999px';
+    temp.style.left = '-9999px';
+    document.body.appendChild(temp);
+    temp.focus();
+    temp.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(temp);
+    return ok;
+  } catch (err) {
+    return false;
+  }
 }
 
 function buildConferenceMatchKey(item) {
@@ -1971,22 +2226,21 @@ function renderUnclaimedConferenceButtons(translator, unclaimedConferences) {
   }
 
   unclaimedConferences.forEach((conf) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'unclaimed-conf-btn';
+    const card = document.createElement('div');
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    card.className = 'unclaimed-conf-btn';
 
-    const modalityLabel = formatModalityBadgeLabel(conf.modality);
-    const modalityClass = isRemoteModality(conf.modality) ? 'remote' : 'in-person';
-
+    const videoUrl = resolveConferenceVideoUrl(conf);
     const confStart = parseTimeStringToMinutes(conf.time);
     const hasConflict = translator.appointments.some((appt) =>
       doTimeslotsOverlap(conf.day, confStart, appt.day, parseTimeStringToMinutes(appt.time))
     );
 
-    btn.innerHTML = `
+    card.innerHTML = `
       <div class="translator-card-top">
         <span class="translator-conf-name">${escapeHtml(conf.name)}</span>
-        <span class="modality-badge ${modalityClass}">${modalityLabel}</span>
+        ${renderModalityWithUrlHtml(conf.modality, videoUrl)}
       </div>
       <div class="translator-meta-row">
         <span class="translator-meta-item"><strong>Teacher:</strong> ${escapeHtml(conf.teacher)}</span>
@@ -1995,11 +2249,20 @@ function renderUnclaimedConferenceButtons(translator, unclaimedConferences) {
       ${hasConflict ? '<div class="conflict-warning-tag">Overlaps with one of your existing 20-minute appointments</div>' : ''}
     `;
 
-    btn.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-copy-url')) return;
       handleClaimConferenceClick(translator, conf, hasConflict);
     });
 
-    container.appendChild(btn);
+    card.addEventListener('keydown', (e) => {
+      if (e.target.closest('.btn-copy-url')) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleClaimConferenceClick(translator, conf, hasConflict);
+      }
+    });
+
+    container.appendChild(card);
   });
 }
 
@@ -2020,6 +2283,7 @@ async function handleClaimConferenceClick(translator, conf, hasConflict) {
 
   if (!confirmed) return;
 
+  const videoUrl = resolveConferenceVideoUrl(conf);
   const appointmentString = formatAppointmentCsvString(conf);
 
   setLoading(true, `Claiming "${conf.name}" for ${translator.name}...`);
@@ -2036,12 +2300,15 @@ async function handleClaimConferenceClick(translator, conf, hasConflict) {
         name: conf.name,
         teacher: conf.teacher,
         modality: normalizeModality(conf.modality),
+        videoUrl,
         compositeKey: conf.compositeKey || ''
       }
     });
 
     if (!result.data) {
-      translator.appointments.push(parseAppointmentCsvString(appointmentString));
+      const parsed = parseAppointmentCsvString(appointmentString);
+      parsed.videoUrl = videoUrl;
+      translator.appointments.push(parsed);
       renderTranslatorDetailScreen();
     }
 
@@ -2071,14 +2338,13 @@ function renderClaimedAppointmentsList(translator) {
     const card = document.createElement('div');
     card.className = 'translator-entry-card claimed-appt-card';
 
-    const modalityLabel = formatModalityBadgeLabel(appt.modality);
-    const modalityClass = isRemoteModality(appt.modality) ? 'remote' : 'in-person';
+    const videoUrl = resolveConferenceVideoUrl(appt);
 
     card.innerHTML = `
       <div class="translator-card-top">
         <h4 class="translator-conf-name">${escapeHtml(appt.name)}</h4>
         <div class="claimed-card-badges">
-          <span class="modality-badge ${modalityClass}">${modalityLabel}</span>
+          ${renderModalityWithUrlHtml(appt.modality, videoUrl)}
           <button type="button" class="btn-unclaim-appt">Unclaim</button>
         </div>
       </div>
@@ -2157,6 +2423,7 @@ function renderTranslatorOrganizedScheduleScreen() {
   const sorted = sortConferencesChronologically(
     translator.appointments.map((appt) => ({
       ...appt,
+      videoUrl: resolveConferenceVideoUrl(appt),
       timeRange: formatTimeRange20Min(appt.time)
     }))
   );
@@ -2179,7 +2446,7 @@ function renderTranslatorOrganizedScheduleScreen() {
     return;
   }
 
-  container.innerHTML = buildDayGroupedScheduleHtml(sorted, 'translator');
+  container.innerHTML = buildDayGroupedScheduleHtml(sorted, 'translator', { allowScheduleLookup: false });
 }
 
 function printTranslatorOrganizedSchedule() {
@@ -2190,6 +2457,7 @@ function printTranslatorOrganizedSchedule() {
   const sorted = sortConferencesChronologically(
     translator.appointments.map((appt) => ({
       ...appt,
+      videoUrl: resolveConferenceVideoUrl(appt),
       timeRange: formatTimeRange20Min(appt.time)
     }))
   );
@@ -2200,7 +2468,7 @@ function printTranslatorOrganizedSchedule() {
   });
 
   const bodyHtml = sorted.length > 0
-    ? buildDayGroupedPrintHtml(sorted, 'translator')
+    ? buildDayGroupedPrintHtml(sorted, 'translator', { allowScheduleLookup: false })
     : `<div class="print-empty-msg">No translation appointments claimed for ${escapeHtml(translator.name)}.</div>`;
 
   const printArea = document.getElementById('print-area');
@@ -2243,13 +2511,15 @@ function groupConferencesByDay(sortedList) {
   return groups;
 }
 
-function buildDayGroupedScheduleHtml(sortedList, mode) {
+function buildDayGroupedScheduleHtml(sortedList, mode, options = {}) {
+  const allowScheduleLookup = Boolean(options.allowScheduleLookup);
   const dayGroups = groupConferencesByDay(sortedList);
 
   return dayGroups.map((group) => {
     const rowsHtml = group.items.map((item) => {
-      const modalityLabel = formatModalityBadgeLabel(item.modality);
-      const modalityClass = isRemoteModality(item.modality) ? 'remote' : 'in-person';
+      const videoUrl = allowScheduleLookup
+        ? resolveConferenceVideoUrl(item)
+        : normalizeVideoUrl(item.videoUrl);
       const fourthCol = mode === 'translator'
         ? escapeHtml(item.teacher || '—')
         : escapeHtml(getTeacherTranslatorStatusDisplay(item));
@@ -2258,7 +2528,7 @@ function buildDayGroupedScheduleHtml(sortedList, mode) {
         <tr>
           <td class="sched-time-cell"><strong>${escapeHtml(item.timeRange || item.time)}</strong></td>
           <td><strong>${escapeHtml(item.name)}</strong></td>
-          <td><span class="modality-badge ${modalityClass}">${modalityLabel}</span></td>
+          <td>${renderModalityWithUrlHtml(item.modality, videoUrl)}</td>
           <td>${fourthCol}</td>
         </tr>
       `;
@@ -2276,9 +2546,9 @@ function buildDayGroupedScheduleHtml(sortedList, mode) {
           <thead>
             <tr>
               <th style="width: 24%;">Time Slot (20 Min)</th>
-              <th style="width: 28%;">Conference Name</th>
-              <th style="width: 20%;">Meeting Type</th>
-              <th style="width: 28%;">${fourthHeader}</th>
+              <th style="width: 26%;">Conference Name</th>
+              <th style="width: 24%;">Meeting Type</th>
+              <th style="width: 26%;">${fourthHeader}</th>
             </tr>
           </thead>
           <tbody>
@@ -2290,23 +2560,34 @@ function buildDayGroupedScheduleHtml(sortedList, mode) {
   }).join('');
 }
 
-function buildDayGroupedPrintHtml(sortedList, mode) {
+function buildDayGroupedPrintHtml(sortedList, mode, options = {}) {
+  const allowScheduleLookup = Boolean(options.allowScheduleLookup);
   const dayGroups = groupConferencesByDay(sortedList);
   const fourthHeader = mode === 'translator' ? 'Classroom Teacher' : 'Translator / Language Line';
 
   return dayGroups.map((group) => {
     const rowsHtml = group.items.map((item) => {
       const modalityLabel = formatModalityBadgeLabel(item.modality);
+      let modalityDisplay = escapeHtml(modalityLabel);
+      if (normalizeModality(item.modality) === 'remote {video call}') {
+        const videoUrl = allowScheduleLookup
+          ? resolveConferenceVideoUrl(item)
+          : normalizeVideoUrl(item.videoUrl);
+        modalityDisplay += videoUrl
+          ? `<div style="font-size: 8.5pt; color: #334155; word-break: break-all; margin-top: 2pt;">${escapeHtml(videoUrl)}</div>`
+          : `<div style="font-size: 8.5pt; color: #64748b; font-style: italic; margin-top: 2pt;">No URL yet</div>`;
+      }
+
       const fourthCol = mode === 'translator'
         ? escapeHtml(item.teacher || '—')
         : escapeHtml(getTeacherTranslatorStatusDisplay(item));
 
       return `
         <tr>
-          <td style="width: 24%; font-weight: 700;">${escapeHtml(item.timeRange || item.time)}</td>
-          <td style="width: 28%;">${escapeHtml(item.name)}</td>
-          <td style="width: 20%;">${modalityLabel}</td>
-          <td style="width: 28%;">${fourthCol}</td>
+          <td style="width: 22%; font-weight: 700;">${escapeHtml(item.timeRange || item.time)}</td>
+          <td style="width: 24%;">${escapeHtml(item.name)}</td>
+          <td style="width: 28%;">${modalityDisplay}</td>
+          <td style="width: 26%;">${fourthCol}</td>
         </tr>
       `;
     }).join('');
@@ -2317,10 +2598,10 @@ function buildDayGroupedPrintHtml(sortedList, mode) {
         <table class="print-table">
           <thead>
             <tr>
-              <th style="width: 24%;">Time Slot</th>
-              <th style="width: 28%;">Conference Name</th>
-              <th style="width: 20%;">Meeting Type</th>
-              <th style="width: 28%;">${fourthHeader}</th>
+              <th style="width: 22%;">Time Slot</th>
+              <th style="width: 24%;">Conference Name</th>
+              <th style="width: 28%;">Meeting Type</th>
+              <th style="width: 26%;">${fourthHeader}</th>
             </tr>
           </thead>
           <tbody>
@@ -2354,6 +2635,7 @@ function printOtherStaffTeacherSchedule() {
     rawList.map((c) => ({
       ...c,
       teacher: teacherName,
+      videoUrl: resolveConferenceVideoUrl({ ...c, teacher: teacherName }),
       timeRange: formatTimeRange20Min(c.time)
     }))
   );
@@ -2364,7 +2646,7 @@ function printOtherStaffTeacherSchedule() {
   });
 
   const bodyHtml = sorted.length > 0
-    ? buildDayGroupedPrintHtml(sorted, 'teacher')
+    ? buildDayGroupedPrintHtml(sorted, 'teacher', { allowScheduleLookup: false })
     : `<div class="print-empty-msg">No conferences scheduled for ${escapeHtml(teacherName)}.</div>`;
 
   const printArea = document.getElementById('print-area');
@@ -2428,8 +2710,7 @@ function renderOtherStaffTeacherDetail(teacherName) {
   }
 
   const rowsHtml = sorted.map((c) => {
-    const modalityLabel = formatModalityBadgeLabel(c.modality);
-    const modalityClass = isRemoteModality(c.modality) ? 'remote' : 'in-person';
+    const videoUrl = resolveConferenceVideoUrl({ ...c, teacher: teacherName });
     const translatorDisplay = formatTranslatorLabel(c.translator);
 
     return `
@@ -2437,7 +2718,7 @@ function renderOtherStaffTeacherDetail(teacherName) {
         <td><strong>${escapeHtml(c.day)}</strong></td>
         <td>${escapeHtml(c.time)}</td>
         <td><strong>${escapeHtml(c.name)}</strong></td>
-        <td><span class="modality-badge ${modalityClass}">${modalityLabel}</span></td>
+        <td>${renderModalityWithUrlHtml(c.modality, videoUrl)}</td>
         <td>${escapeHtml(translatorDisplay)}</td>
       </tr>
     `;
