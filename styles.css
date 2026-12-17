@@ -586,7 +586,7 @@ body {
 
 .schedule-column-headers {
   display: grid;
-  grid-template-columns: 146px 94px 126px 102px minmax(195px, 1fr) 184px 276px;
+  grid-template-columns: 146px 94px 126px 102px minmax(180px, 1fr) 224px 276px;
   gap: 0.65rem;
   align-items: center;
   background-color: var(--navy);
@@ -605,7 +605,7 @@ body {
 
 .conference-row {
   display: grid;
-  grid-template-columns: 146px 94px 126px 102px minmax(195px, 1fr) 184px 276px;
+  grid-template-columns: 146px 94px 126px 102px minmax(180px, 1fr) 224px 276px;
   gap: 0.65rem;
   align-items: center;
   padding: 0.6rem 0.9rem;
@@ -865,6 +865,85 @@ body {
   background-color: var(--navy);
   color: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.video-url-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  width: 100%;
+}
+
+.video-url-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background-color: #ffffff;
+  border: 1.5px solid #bfdbfe;
+  border-radius: var(--radius-sm);
+  padding: 0.32rem 0.45rem;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-url-input:focus {
+  outline: none;
+  border-color: var(--slate-blue);
+  box-shadow: 0 0 0 3px rgba(43, 108, 176, 0.18);
+}
+
+.modality-with-url {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.btn-copy-url {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--accent-bg);
+  color: var(--navy);
+  border: 1.5px solid #93c5fd;
+  border-radius: var(--radius-sm);
+  padding: 0.24rem 0.55rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-copy-url:hover:not(:disabled) {
+  background-color: var(--slate-blue);
+  border-color: var(--slate-blue);
+  color: #ffffff;
+}
+
+.btn-copy-url.copied {
+  background-color: var(--success-bg);
+  border-color: #86efac;
+  color: var(--success);
+}
+
+.btn-copy-url:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.video-url-missing-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-style: italic;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .translator-checkbox-group {
@@ -1385,6 +1464,11 @@ body {
   background-color: var(--accent-bg);
   transform: translateY(-1px);
   box-shadow: var(--shadow-md);
+}
+
+.unclaimed-conf-btn:focus-visible {
+  outline: 3px solid rgba(43, 108, 176, 0.35);
+  outline-offset: 2px;
 }
 
 .conflict-warning-tag {
