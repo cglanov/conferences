@@ -63,11 +63,15 @@
       </div>
     </div>
 
-    <!-- Confirmation Modal Dialog -->
+<!-- Confirmation Modal Dialog -->
     <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
       <div class="modal-card">
         <h3 id="confirm-modal-title" class="modal-title">Confirm Action</h3>
         <p id="confirm-modal-message" class="modal-message"></p>
+        <label id="confirm-modal-checkbox-wrap" class="modal-checkbox-wrap hidden">
+          <input type="checkbox" id="confirm-modal-checkbox" />
+          <span id="confirm-modal-checkbox-label"></span>
+        </label>
         <div class="modal-actions">
           <button type="button" id="confirm-modal-cancel-btn" class="btn-modal-cancel">Cancel</button>
           <button type="button" id="confirm-modal-alt-btn" class="btn-modal-discard hidden">Leave Without Submitting</button>
