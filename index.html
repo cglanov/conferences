@@ -107,7 +107,7 @@
             </button>
           </div>
 
-          <div class="nav-slot nav-center">
+          <div class="nav-slot nav-right">
             <button type="button" id="nav-other-staff-btn" class="btn-role btn-role-slate">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
@@ -116,18 +116,6 @@
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
               </svg>
               <span>Other Staff</span>
-            </button>
-          </div>
-
-          <div class="nav-slot nav-right">
-            <button type="button" id="nav-main-office-btn" class="btn-role btn-role-navy">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-              </svg>
-              <span>Main Office &amp; Security</span>
             </button>
           </div>
         </nav>
@@ -417,105 +405,6 @@
           </div>
         </div>
       </section>
-
-      <!-- =================================================================
-           SCREEN 5: MAIN OFFICE & SECURITY DASHBOARD & PRINT SYSTEM
-           ================================================================= -->
-      <section id="screen-main-office" class="screen" aria-labelledby="main-office-title">
-        <div class="screen-title-row">
-          <div>
-            <span class="eyebrow-badge">Administration &amp; Front Desk</span>
-            <h2 id="main-office-title" class="page-title">Main Office &amp; Security</h2>
-          </div>
-        </div>
-
-        <!-- Primary School-Wide KPI Cards -->
-        <div class="kpi-grid-primary">
-          <div class="kpi-card">
-            <span class="kpi-label">Total Scheduled Conferences</span>
-            <span id="kpi-total-scheduled" class="kpi-value">0</span>
-          </div>
-
-          <div class="kpi-card kpi-card-accent">
-            <span class="kpi-label">Percent Scheduled</span>
-            <span id="kpi-completion-pct" class="kpi-value">0.0%</span>
-          </div>
-
-          <div class="kpi-card">
-            <span class="kpi-label">Total In-Person Conferences</span>
-            <span id="kpi-total-inperson" class="kpi-value">0</span>
-            <span id="kpi-remote-subtext" class="kpi-subtext">0 remote conferences scheduled</span>
-          </div>
-        </div>
-
-        <!-- Daily In-Person Breakdown (Tuesday through Friday only) -->
-        <div class="office-subsection">
-          <h3 class="subsection-heading">In-Person Visitor Counts (Tuesday – Friday)</h3>
-          <div class="kpi-grid-days">
-            <div class="day-kpi-card">
-              <span class="day-kpi-name">Tuesday</span>
-              <span id="kpi-tue-inperson" class="day-kpi-count">0</span>
-              <span class="day-kpi-tag">In-Person</span>
-            </div>
-            <div class="day-kpi-card">
-              <span class="day-kpi-name">Wednesday</span>
-              <span id="kpi-wed-inperson" class="day-kpi-count">0</span>
-              <span class="day-kpi-tag">In-Person</span>
-            </div>
-            <div class="day-kpi-card">
-              <span class="day-kpi-name">Thursday</span>
-              <span id="kpi-thu-inperson" class="day-kpi-count">0</span>
-              <span class="day-kpi-tag">In-Person</span>
-            </div>
-            <div class="day-kpi-card">
-              <span class="day-kpi-name">Friday</span>
-              <span id="kpi-fri-inperson" class="day-kpi-count">0</span>
-              <span class="day-kpi-tag">In-Person</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 8.5" x 11" Letter PDF Print Triggers -->
-        <div class="office-subsection">
-          <div class="print-buttons-grid">
-            <button type="button" class="btn-print-day" data-print-day="TUE">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 6 2 18 2 18 9"></polyline>
-                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-                <rect x="6" y="14" width="12" height="8"></rect>
-              </svg>
-              <span>Print Tuesday Conferences</span>
-            </button>
-
-            <button type="button" class="btn-print-day" data-print-day="WED">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 6 2 18 2 18 9"></polyline>
-                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-                <rect x="6" y="14" width="12" height="8"></rect>
-              </svg>
-              <span>Print Wednesday Conferences</span>
-            </button>
-
-            <button type="button" class="btn-print-day" data-print-day="THU">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 6 2 18 2 18 9"></polyline>
-                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-                <rect x="6" y="14" width="12" height="8"></rect>
-              </svg>
-              <span>Print Thursday Conferences</span>
-            </button>
-
-            <button type="button" class="btn-print-day" data-print-day="FRI">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 6 2 18 2 18 9"></polyline>
-                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-                <rect x="6" y="14" width="12" height="8"></rect>
-              </svg>
-              <span>Print Friday Conferences</span>
-            </button>
-          </div>
-        </div>
-      </section>
     </main>
   </div>
 
@@ -527,4 +416,3 @@
   <script src="app.js"></script>
 </body>
 </html>
-
