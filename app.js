@@ -22,6 +22,31 @@ const CONSTANTS = {
   DAY_ORDER: { MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5 }
 };
 
+const SESSION_KEYS = {
+  SUPPRESS_TEACHER_EDIT_WARNING: 'aaee_suppress_teacher_edit_warning'
+};
+
+function readSuppressTeacherEditWarning() {
+  try {
+    return window.sessionStorage.getItem(SESSION_KEYS.SUPPRESS_TEACHER_EDIT_WARNING) === 'true';
+  } catch (err) {
+    return false;
+  }
+}
+
+function setSuppressTeacherEditWarning(value) {
+  state.suppressTeacherEditWarning = Boolean(value);
+  try {
+    if (state.suppressTeacherEditWarning) {
+      window.sessionStorage.setItem(SESSION_KEYS.SUPPRESS_TEACHER_EDIT_WARNING, 'true');
+    } else {
+      window.sessionStorage.removeItem(SESSION_KEYS.SUPPRESS_TEACHER_EDIT_WARNING);
+    }
+  } catch (err) {
+    // Fallback to in-memory state if sessionStorage is unavailable
+  }
+}
+
 const state = {
   teachers: [],
   schedules: {},
@@ -35,7 +60,8 @@ const state = {
   selectedTeacher: null,
   teacherFormInitialSnapshot: '',
   selectedTranslatorKey: null, // `${rowIndex}::${name}`
-  selectedOtherStaffTeacher: null
+  selectedOtherStaffTeacher: null,
+  suppressTeacherEditWarning: readSuppressTeacherEditWarning()
 };
 
 // ============================================================================
@@ -131,15 +157,28 @@ function navigateTo(screenId, options = {}) {
 // ============================================================================
 
 let activeModalResolver = null;
+let activeModalOnConfirmChecked = null;
 
 function bindConfirmModalEvents() {
   const modal = document.getElementById('confirm-modal');
   const cancelBtn = document.getElementById('confirm-modal-cancel-btn');
   const altBtn = document.getElementById('confirm-modal-alt-btn');
   const acceptBtn = document.getElementById('confirm-modal-accept-btn');
+  const checkboxWrap = document.getElementById('confirm-modal-checkbox-wrap');
+  const checkboxEl = document.getElementById('confirm-modal-checkbox');
 
   const closeWith = (result) => {
     modal.classList.add('hidden');
+    const isChecked = checkboxEl ? checkboxEl.checked : false;
+    if (checkboxWrap) checkboxWrap.classList.add('hidden');
+    if (checkboxEl) checkboxEl.checked = false;
+
+    const onConfirmChecked = activeModalOnConfirmChecked;
+    activeModalOnConfirmChecked = null;
+    if (result === true && typeof onConfirmChecked === 'function') {
+      onConfirmChecked(isChecked);
+    }
+
     if (activeModalResolver) {
       const resolve = activeModalResolver;
       activeModalResolver = null;
@@ -170,7 +209,10 @@ function showConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   altLabel = '',
-  variant = 'primary'
+  variant = 'primary',
+  checkboxLabel = '',
+  onConfirmChecked = null,
+  focusCancel = false
 }) {
   const modal = document.getElementById('confirm-modal');
   const titleEl = document.getElementById('confirm-modal-title');
@@ -178,6 +220,9 @@ function showConfirmDialog({
   const cancelBtn = document.getElementById('confirm-modal-cancel-btn');
   const altBtn = document.getElementById('confirm-modal-alt-btn');
   const acceptBtn = document.getElementById('confirm-modal-accept-btn');
+  const checkboxWrap = document.getElementById('confirm-modal-checkbox-wrap');
+  const checkboxEl = document.getElementById('confirm-modal-checkbox');
+  const checkboxLabelEl = document.getElementById('confirm-modal-checkbox-label');
 
   titleEl.textContent = title;
   msgEl.textContent = message;
@@ -192,8 +237,23 @@ function showConfirmDialog({
     altBtn.classList.add('hidden');
   }
 
+  if (checkboxLabel && checkboxWrap && checkboxEl && checkboxLabelEl) {
+    checkboxLabelEl.textContent = checkboxLabel;
+    checkboxEl.checked = false;
+    checkboxWrap.classList.remove('hidden');
+    activeModalOnConfirmChecked = onConfirmChecked;
+  } else {
+    if (checkboxWrap) checkboxWrap.classList.add('hidden');
+    if (checkboxEl) checkboxEl.checked = false;
+    activeModalOnConfirmChecked = null;
+  }
+
   modal.classList.remove('hidden');
-  acceptBtn.focus();
+  if (focusCancel) {
+    cancelBtn.focus();
+  } else {
+    acceptBtn.focus();
+  }
 
   return new Promise((resolve) => {
     activeModalResolver = resolve;
@@ -397,6 +457,91 @@ function renderHomeScreen() {
 // SCREEN 2A & 2B: CLASSROOM TEACHER SCHEDULE ENTRY & ORGANIZED SCHEDULE VIEW
 // ============================================================================
 
+let activeTeacherWarningPromise = null;
+
+function getRowModalityValue(row) {
+  const activeModality = row.querySelector('.modality-option.active')?.dataset.modality || 'in-person';
+  if (activeModality !== 'remote') {
+    return 'in-person';
+  }
+  const activeRemoteType = row.querySelector('.remote-subtype-option.active')?.dataset.remoteType || '';
+  if (activeRemoteType === 'phone') return 'remote {phone}';
+  if (activeRemoteType === 'video call') return 'remote {video call}';
+  return 'remote';
+}
+
+function captureRowState(row) {
+  return {
+    day: row.querySelector('.day-select').value,
+    hour: row.querySelector('.hour-input').value,
+    minute: row.querySelector('.minute-input').value,
+    name: row.querySelector('.name-input').value,
+    ampm: row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM',
+    modality: getRowModalityValue(row),
+    spanish: row.querySelector('.chk-spanish').checked,
+    portuguese: row.querySelector('.chk-portuguese').checked,
+    languageLine: row.querySelector('.chk-language-line').checked
+  };
+}
+
+function updateRowConfirmedState(row) {
+  row._lastConfirmedState = captureRowState(row);
+}
+
+function isExistingConferenceEditLocked(row) {
+  return (
+    row.dataset.existingConference === 'true' &&
+    row.dataset.editConfirmed !== 'true' &&
+    !state.suppressTeacherEditWarning
+  );
+}
+
+function isExistingConferenceCancelLocked(row) {
+  return (
+    row.dataset.existingConference === 'true' &&
+    !state.suppressTeacherEditWarning
+  );
+}
+
+function promptTeacherConferenceWarning(row, actionType = 'alter') {
+  if (activeTeacherWarningPromise) {
+    return activeTeacherWarningPromise;
+  }
+
+  const isCancel = actionType === 'cancel';
+  const teacherLabel = state.selectedTeacher ? ` (${state.selectedTeacher})` : '';
+  const message = isCancel
+    ? `You should only make changes to a conference if you are the teacher in charge of this class${teacherLabel}. Are you sure you want to cancel this conference?`
+    : `You should only make changes to a conference if you are the teacher in charge of this class${teacherLabel}. Are you sure you want to alter this conference?`;
+
+  activeTeacherWarningPromise = showConfirmDialog({
+    title: isCancel ? 'Confirm Conference Cancellation' : 'Confirm Conference Change',
+    message,
+    confirmLabel: isCancel ? 'Confirm Cancellation' : 'Confirm Change',
+    cancelLabel: isCancel ? 'Keep Conference' : 'Cancel',
+    variant: isCancel ? 'danger' : 'primary',
+    checkboxLabel: 'Do not show this reminder again during my current session',
+    focusCancel: true,
+    onConfirmChecked: (checked) => {
+      if (checked) {
+        setSuppressTeacherEditWarning(true);
+      }
+    }
+  })
+    .then((result) => {
+      const confirmed = result === true;
+      if (confirmed && !isCancel) {
+        row.dataset.editConfirmed = 'true';
+      }
+      return confirmed;
+    })
+    .finally(() => {
+      activeTeacherWarningPromise = null;
+    });
+
+  return activeTeacherWarningPromise;
+}
+
 function serializeTeacherFormState() {
   const rows = Array.from(document.querySelectorAll('#teacher-rows-container .conference-row'));
   return JSON.stringify(
@@ -406,7 +551,7 @@ function serializeTeacherFormState() {
       minute: row.querySelector('.minute-input').value.trim(),
       ampm: row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM',
       name: row.querySelector('.name-input').value.trim(),
-      modality: row.querySelector('.modality-option.active')?.dataset.modality || 'in-person',
+      modality: getRowModalityValue(row),
       spanish: row.querySelector('.chk-spanish').checked,
       portuguese: row.querySelector('.chk-portuguese').checked,
       languageLine: row.querySelector('.chk-language-line').checked
@@ -474,11 +619,15 @@ function buildConferenceRowElement(entry) {
   const minVal = entry ? String(entry.minute).padStart(2, '0') : '';
   const ampmVal = entry ? entry.ampm : 'PM';
   const nameVal = entry ? entry.name : '';
-  const modalityVal = entry ? entry.modality : 'in-person';
+  const modalityVal = normalizeModality(entry ? entry.modality : 'in-person');
+  const isRemote = isRemoteModality(modalityVal);
+  const remoteSubtype = getRemoteSubtype(modalityVal);
   const translatorVal = entry ? entry.translator : 'no translator';
 
   const row = document.createElement('div');
   row.className = 'conference-row';
+  row.dataset.existingConference = isInitiallyPopulated ? 'true' : 'false';
+  row.dataset.editConfirmed = 'false';
 
   const dayOptionsHtml = CONSTANTS.DAYS.map((d) => {
     const selected = d === dayVal ? 'selected' : '';
@@ -549,12 +698,17 @@ function buildConferenceRowElement(entry) {
       <span class="field-error-hint name-error-hint hidden"></span>
     </div>
 
-    <!-- 7. Modality Graphic Toggle (in-person on left, remote on right; defaults to in-person) -->
+    <!-- 7. Modality Graphic Toggle + Remote Subtype ('phone' / 'video call') -->
     <div class="modality-cell">
       <div class="modality-switch" role="group" aria-label="Meeting Modality">
-        <button type="button" class="modality-option ${modalityVal === 'in-person' ? 'active' : ''}" data-modality="in-person">in-person</button>
-        <button type="button" class="modality-option ${modalityVal === 'remote' ? 'active' : ''}" data-modality="remote">remote</button>
+        <button type="button" class="modality-option ${!isRemote ? 'active' : ''}" data-modality="in-person">in-person</button>
+        <button type="button" class="modality-option ${isRemote ? 'active' : ''}" data-modality="remote">remote</button>
       </div>
+      <div class="remote-subtype-switch ${isRemote ? '' : 'hidden'}" role="group" aria-label="Remote Meeting Type">
+        <button type="button" class="remote-subtype-option ${remoteSubtype === 'phone' ? 'active' : ''}" data-remote-type="phone">phone</button>
+        <button type="button" class="remote-subtype-option ${remoteSubtype === 'video call' ? 'active' : ''}" data-remote-type="video call">video call</button>
+      </div>
+      <span class="field-error-hint modality-error-hint hidden"></span>
     </div>
 
     <!-- 8. Mutually Exclusive Translator Checkboxes / Claimed Badge / Availability Text / Language Line -->
@@ -594,6 +748,7 @@ function buildConferenceRowElement(entry) {
   `;
 
   attachRowEventListeners(row);
+  updateRowConfirmedState(row);
   return row;
 }
 
@@ -813,7 +968,7 @@ function isRowPopulated(row) {
   const minVal = row.querySelector('.minute-input').value.trim();
   const nameVal = row.querySelector('.name-input').value.trim();
   const activeAmpm = row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM';
-  const activeModality = row.querySelector('.modality-option.active')?.dataset.modality || 'in-person';
+  const activeModality = getRowModalityValue(row);
   const chkSpanish = row.querySelector('.chk-spanish').checked;
   const chkPortuguese = row.querySelector('.chk-portuguese').checked;
   const chkLanguageLine = row.querySelector('.chk-language-line').checked;
@@ -844,6 +999,8 @@ function resetConferenceRowToEmpty(row) {
   const nameInput = row.querySelector('.name-input');
   const ampmBtns = row.querySelectorAll('.ampm-btn');
   const modalityBtns = row.querySelectorAll('.modality-option');
+  const remoteSubtypeSwitch = row.querySelector('.remote-subtype-switch');
+  const remoteSubtypeBtns = row.querySelectorAll('.remote-subtype-option');
   const chkSpanish = row.querySelector('.chk-spanish');
   const chkPortuguese = row.querySelector('.chk-portuguese');
   const chkLanguageLine = row.querySelector('.chk-language-line');
@@ -861,6 +1018,10 @@ function resetConferenceRowToEmpty(row) {
     btn.classList.toggle('active', btn.dataset.modality === 'in-person');
   });
 
+  remoteSubtypeBtns.forEach((btn) => btn.classList.remove('active'));
+  remoteSubtypeSwitch.classList.add('hidden');
+  clearRowModalityValidationState(row);
+
   chkSpanish.checked = false;
   chkPortuguese.checked = false;
   chkLanguageLine.checked = false;
@@ -871,7 +1032,11 @@ function resetConferenceRowToEmpty(row) {
   timeErr.textContent = '';
   timeErr.classList.add('hidden');
 
+  row.dataset.existingConference = 'false';
+  row.dataset.editConfirmed = 'false';
+
   clearRowValidationState(row);
+  updateRowConfirmedState(row);
   refreshAllTeacherRowsTranslatorAvailability();
 }
 
@@ -883,20 +1048,58 @@ function attachRowEventListeners(row) {
   const nameInput = row.querySelector('.name-input');
   const ampmBtns = row.querySelectorAll('.ampm-btn');
   const modalityBtns = row.querySelectorAll('.modality-option');
+  const remoteSubtypeSwitch = row.querySelector('.remote-subtype-switch');
+  const remoteSubtypeBtns = row.querySelectorAll('.remote-subtype-option');
   const chkSpanish = row.querySelector('.chk-spanish');
   const chkPortuguese = row.querySelector('.chk-portuguese');
   const chkLanguageLine = row.querySelector('.chk-language-line');
 
-  cancelBtn.addEventListener('click', () => {
+  const guardTextInputBeforeInput = (inputEl) => {
+    inputEl.addEventListener('beforeinput', async (e) => {
+      if (!isExistingConferenceEditLocked(row)) return;
+      e.preventDefault();
+      inputEl.blur();
+      const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+      if (confirmed) {
+        inputEl.focus();
+      }
+    });
+  };
+
+  guardTextInputBeforeInput(hourInput);
+  guardTextInputBeforeInput(minuteInput);
+  guardTextInputBeforeInput(nameInput);
+
+  cancelBtn.addEventListener('click', async () => {
+    if (isExistingConferenceCancelLocked(row)) {
+      const confirmed = await promptTeacherConferenceWarning(row, 'cancel');
+      if (!confirmed) return;
+    }
     resetConferenceRowToEmpty(row);
   });
 
-  daySelect.addEventListener('change', () => {
+  daySelect.addEventListener('change', async () => {
+    if (isExistingConferenceEditLocked(row)) {
+      const desiredDay = daySelect.value;
+      daySelect.value = row._lastConfirmedState.day;
+      const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+      if (!confirmed) return;
+      daySelect.value = desiredDay;
+    }
+    updateRowConfirmedState(row);
     refreshAllTeacherRowsTranslatorAvailability();
   });
 
-  hourInput.addEventListener('input', () => {
+  hourInput.addEventListener('input', async () => {
+    if (isExistingConferenceEditLocked(row)) {
+      hourInput.value = row._lastConfirmedState.hour;
+      hourInput.blur();
+      const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+      if (confirmed) hourInput.focus();
+      return;
+    }
     hourInput.value = hourInput.value.replace(/\D/g, '');
+    updateRowConfirmedState(row);
     validateRowTime(row, false);
     refreshAllTeacherRowsTranslatorAvailability();
   });
@@ -905,8 +1108,16 @@ function attachRowEventListeners(row) {
     refreshAllTeacherRowsTranslatorAvailability();
   });
 
-  minuteInput.addEventListener('input', () => {
+  minuteInput.addEventListener('input', async () => {
+    if (isExistingConferenceEditLocked(row)) {
+      minuteInput.value = row._lastConfirmedState.minute;
+      minuteInput.blur();
+      const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+      if (confirmed) minuteInput.focus();
+      return;
+    }
     minuteInput.value = minuteInput.value.replace(/\D/g, '');
+    updateRowConfirmedState(row);
     validateRowTime(row, false);
     refreshAllTeacherRowsTranslatorAvailability();
   });
@@ -920,9 +1131,15 @@ function attachRowEventListeners(row) {
   });
 
   ampmBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
+      if (btn.classList.contains('active')) return;
+      if (isExistingConferenceEditLocked(row)) {
+        const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+        if (!confirmed) return;
+      }
       ampmBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
+      updateRowConfirmedState(row);
       refreshAllTeacherRowsTranslatorAvailability();
     });
   });
@@ -936,8 +1153,16 @@ function attachRowEventListeners(row) {
       }
     }
   };
-  nameInput.addEventListener('input', () => {
+  nameInput.addEventListener('input', async () => {
+    if (isExistingConferenceEditLocked(row)) {
+      nameInput.value = row._lastConfirmedState.name;
+      nameInput.blur();
+      const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+      if (confirmed) nameInput.focus();
+      return;
+    }
     stripAsterisks();
+    updateRowConfirmedState(row);
     clearRowValidationState(row);
     updateRowTranslatorAvailability(row);
   });
@@ -947,19 +1172,72 @@ function attachRowEventListeners(row) {
   });
 
   modalityBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
+      const selectedModality = btn.dataset.modality;
+      if (btn.classList.contains('active')) return;
+      if (isExistingConferenceEditLocked(row)) {
+        const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+        if (!confirmed) return;
+      }
       modalityBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
+
+      if (selectedModality === 'remote') {
+        remoteSubtypeSwitch.classList.remove('hidden');
+      } else {
+        remoteSubtypeBtns.forEach((b) => b.classList.remove('active'));
+        remoteSubtypeSwitch.classList.add('hidden');
+        clearRowModalityValidationState(row);
+      }
+
+      updateRowConfirmedState(row);
+      syncCancelButtonVisibility(row);
+    });
+  });
+
+  remoteSubtypeBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (btn.classList.contains('active')) return;
+      if (isExistingConferenceEditLocked(row)) {
+        const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+        if (!confirmed) return;
+      }
+      remoteSubtypeBtns.forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      clearRowModalityValidationState(row);
+      updateRowConfirmedState(row);
       syncCancelButtonVisibility(row);
     });
   });
 
   // Mutually exclusive checkboxes: Spanish Translator, Portuguese Translator, Language Line
+  const guardTranslatorCheckboxClick = (chk, otherA, otherB) => {
+    chk.addEventListener('click', async (e) => {
+      if (!isExistingConferenceEditLocked(row)) return;
+      const desiredChecked = chk.checked;
+      e.preventDefault();
+      const confirmed = await promptTeacherConferenceWarning(row, 'alter');
+      if (!confirmed) return;
+      chk.checked = desiredChecked;
+      if (desiredChecked) {
+        otherA.checked = false;
+        otherB.checked = false;
+      }
+      updateRowConfirmedState(row);
+      refreshAllTeacherRowsTranslatorAvailability();
+    });
+  };
+
+  guardTranslatorCheckboxClick(chkSpanish, chkPortuguese, chkLanguageLine);
+  guardTranslatorCheckboxClick(chkPortuguese, chkSpanish, chkLanguageLine);
+  guardTranslatorCheckboxClick(chkLanguageLine, chkSpanish, chkPortuguese);
+
   chkSpanish.addEventListener('change', () => {
     if (chkSpanish.checked) {
       chkPortuguese.checked = false;
       chkLanguageLine.checked = false;
     }
+    updateRowConfirmedState(row);
     refreshAllTeacherRowsTranslatorAvailability();
   });
   chkPortuguese.addEventListener('change', () => {
@@ -967,6 +1245,7 @@ function attachRowEventListeners(row) {
       chkSpanish.checked = false;
       chkLanguageLine.checked = false;
     }
+    updateRowConfirmedState(row);
     refreshAllTeacherRowsTranslatorAvailability();
   });
   chkLanguageLine.addEventListener('change', () => {
@@ -974,6 +1253,7 @@ function attachRowEventListeners(row) {
       chkSpanish.checked = false;
       chkPortuguese.checked = false;
     }
+    updateRowConfirmedState(row);
     refreshAllTeacherRowsTranslatorAvailability();
   });
 }
@@ -1026,12 +1306,28 @@ function validateRowTime(row, showMessageOnEmptyPair) {
   return true;
 }
 
+function syncRowErrorHighlight(row) {
+  const hasVisibleError = Array.from(row.querySelectorAll('.field-error-hint')).some(
+    (el) => !el.classList.contains('hidden')
+  );
+  row.classList.toggle('row-has-error', hasVisibleError);
+}
+
+function clearRowModalityValidationState(row) {
+  const modErr = row.querySelector('.modality-error-hint');
+  if (modErr) {
+    modErr.textContent = '';
+    modErr.classList.add('hidden');
+  }
+  syncRowErrorHighlight(row);
+}
+
 function clearRowValidationState(row) {
-  row.classList.remove('row-has-error');
   row.querySelector('.name-input').classList.remove('input-invalid');
   const nameErr = row.querySelector('.name-error-hint');
   nameErr.textContent = '';
   nameErr.classList.add('hidden');
+  syncRowErrorHighlight(row);
 }
 
 function bindTeacherFormEvents() {
@@ -1054,6 +1350,7 @@ async function submitTeacherSchedule() {
 
   rowEls.forEach((row) => {
     clearRowValidationState(row);
+    clearRowModalityValidationState(row);
 
     const day = row.querySelector('.day-select').value;
     const hourInput = row.querySelector('.hour-input');
@@ -1097,6 +1394,14 @@ async function submitTeacherSchedule() {
       nameError.classList.remove('hidden');
     }
 
+    const activeModality = getRowModalityValue(row);
+    if (activeModality === 'remote') {
+      rowOk = false;
+      const modErr = row.querySelector('.modality-error-hint');
+      modErr.textContent = 'Select phone or video call';
+      modErr.classList.remove('hidden');
+    }
+
     if (!rowOk) {
       hasValidationErrors = true;
       row.classList.add('row-has-error');
@@ -1105,7 +1410,6 @@ async function submitTeacherSchedule() {
     }
 
     const activeAmpm = row.querySelector('.ampm-btn.active')?.dataset.ampm || 'PM';
-    const activeModality = row.querySelector('.modality-option.active')?.dataset.modality || 'in-person';
     const isSpanish = row.querySelector('.chk-spanish').checked;
     const isPortuguese = row.querySelector('.chk-portuguese').checked;
     const isLanguageLine = row.querySelector('.chk-language-line').checked;
@@ -1131,7 +1435,7 @@ async function submitTeacherSchedule() {
       navigateTo('screen-teacher');
     }
     showStatusBanner(
-      'Please complete all highlighted rows (valid Hour 1–12, Minutes 00–59, and Name) or click "cancel conference" to remove a row.',
+      'Please complete all highlighted rows (valid Hour 1–12, Minutes 00–59, Name, and Phone or Video Call for remote meetings) or click "cancel conference" to remove a row.',
       'error'
     );
     if (firstInvalidRow) {
@@ -1203,7 +1507,7 @@ function getCurrentTeacherConferencesForOrganizedView() {
     const nameStr = row.querySelector('.name-input').value.replace(/\*/g, '').trim();
     if (!slot.isValid || !nameStr) return;
 
-    const modality = row.querySelector('.modality-option.active')?.dataset.modality || 'in-person';
+    const modality = getRowModalityValue(row);
     const isSpanish = row.querySelector('.chk-spanish').checked;
     const isPortuguese = row.querySelector('.chk-portuguese').checked;
     const isLanguageLine = row.querySelector('.chk-language-line').checked;
@@ -1244,7 +1548,7 @@ function renderTeacherOrganizedScheduleScreen() {
   if (!teacherName) return;
 
   const sorted = getCurrentTeacherConferencesForOrganizedView();
-  const inPersonCount = sorted.filter((c) => c.modality === 'in-person').length;
+  const inPersonCount = sorted.filter((c) => !isRemoteModality(c.modality)).length;
   const remoteCount = sorted.length - inPersonCount;
 
   document.getElementById('teacher-organized-title').textContent = `${teacherName} — Conference Schedule`;
@@ -1356,7 +1660,47 @@ function parseAppointmentCsvString(rawStr, colIndex = 3) {
 }
 
 function normalizeModality(val) {
-  return String(val || '').trim().toLowerCase() === 'remote' ? 'remote' : 'in-person';
+  const norm = String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (norm === 'remote {phone}' || norm === 'remote{phone}' || norm === 'remote: phone' || norm === 'phone') {
+    return 'remote {phone}';
+  }
+  if (
+    norm === 'remote {video call}' ||
+    norm === 'remote{video call}' ||
+    norm === 'remote {videocall}' ||
+    norm === 'remote: video call' ||
+    norm === 'video call'
+  ) {
+    return 'remote {video call}';
+  }
+  if (norm === 'remote' || norm.startsWith('remote')) {
+    if (norm.includes('video')) return 'remote {video call}';
+    if (norm.includes('phone')) return 'remote {phone}';
+    return 'remote';
+  }
+  return 'in-person';
+}
+
+function isRemoteModality(val) {
+  return normalizeModality(val) !== 'in-person';
+}
+
+function getRemoteSubtype(val) {
+  const norm = normalizeModality(val);
+  if (norm === 'remote {phone}') return 'phone';
+  if (norm === 'remote {video call}') return 'video call';
+  return '';
+}
+
+function formatModalityBadgeLabel(val) {
+  const norm = normalizeModality(val);
+  if (norm === 'remote {phone}') return 'Remote: Phone';
+  if (norm === 'remote {video call}') return 'Remote: Video Call';
+  if (norm === 'remote') return 'Remote';
+  return 'In-Person';
 }
 
 function buildConferenceMatchKey(item) {
@@ -1631,8 +1975,8 @@ function renderUnclaimedConferenceButtons(translator, unclaimedConferences) {
     btn.type = 'button';
     btn.className = 'unclaimed-conf-btn';
 
-    const modalityLabel = normalizeModality(conf.modality) === 'remote' ? 'Remote' : 'In-Person';
-    const modalityClass = normalizeModality(conf.modality) === 'remote' ? 'remote' : 'in-person';
+    const modalityLabel = formatModalityBadgeLabel(conf.modality);
+    const modalityClass = isRemoteModality(conf.modality) ? 'remote' : 'in-person';
 
     const confStart = parseTimeStringToMinutes(conf.time);
     const hasConflict = translator.appointments.some((appt) =>
@@ -1662,7 +2006,7 @@ function renderUnclaimedConferenceButtons(translator, unclaimedConferences) {
 async function handleClaimConferenceClick(translator, conf, hasConflict) {
   clearStatusBanner();
 
-  const modalityLabel = normalizeModality(conf.modality) === 'remote' ? 'remote' : 'in-person';
+  const modalityLabel = formatModalityBadgeLabel(conf.modality).toLowerCase();
   const conflictNote = hasConflict
     ? ' Note: This overlaps within 20 minutes of one of your existing appointments.'
     : '';
@@ -1727,8 +2071,8 @@ function renderClaimedAppointmentsList(translator) {
     const card = document.createElement('div');
     card.className = 'translator-entry-card claimed-appt-card';
 
-    const modalityLabel = normalizeModality(appt.modality) === 'remote' ? 'Remote' : 'In-Person';
-    const modalityClass = normalizeModality(appt.modality) === 'remote' ? 'remote' : 'in-person';
+    const modalityLabel = formatModalityBadgeLabel(appt.modality);
+    const modalityClass = isRemoteModality(appt.modality) ? 'remote' : 'in-person';
 
     card.innerHTML = `
       <div class="translator-card-top">
@@ -1817,7 +2161,7 @@ function renderTranslatorOrganizedScheduleScreen() {
     }))
   );
 
-  const inPersonCount = sorted.filter((a) => normalizeModality(a.modality) === 'in-person').length;
+  const inPersonCount = sorted.filter((a) => !isRemoteModality(a.modality)).length;
   const remoteCount = sorted.length - inPersonCount;
 
   document.getElementById('translator-organized-lang-badge').textContent = `${langLabel} Translator Schedule`;
@@ -1904,8 +2248,8 @@ function buildDayGroupedScheduleHtml(sortedList, mode) {
 
   return dayGroups.map((group) => {
     const rowsHtml = group.items.map((item) => {
-      const modalityLabel = normalizeModality(item.modality) === 'remote' ? 'Remote' : 'In-Person';
-      const modalityClass = normalizeModality(item.modality) === 'remote' ? 'remote' : 'in-person';
+      const modalityLabel = formatModalityBadgeLabel(item.modality);
+      const modalityClass = isRemoteModality(item.modality) ? 'remote' : 'in-person';
       const fourthCol = mode === 'translator'
         ? escapeHtml(item.teacher || '—')
         : escapeHtml(getTeacherTranslatorStatusDisplay(item));
@@ -1932,8 +2276,8 @@ function buildDayGroupedScheduleHtml(sortedList, mode) {
           <thead>
             <tr>
               <th style="width: 24%;">Time Slot (20 Min)</th>
-              <th style="width: 32%;">Conference Name</th>
-              <th style="width: 16%;">Meeting Type</th>
+              <th style="width: 28%;">Conference Name</th>
+              <th style="width: 20%;">Meeting Type</th>
               <th style="width: 28%;">${fourthHeader}</th>
             </tr>
           </thead>
@@ -1952,7 +2296,7 @@ function buildDayGroupedPrintHtml(sortedList, mode) {
 
   return dayGroups.map((group) => {
     const rowsHtml = group.items.map((item) => {
-      const modalityLabel = normalizeModality(item.modality) === 'remote' ? 'Remote' : 'In-Person';
+      const modalityLabel = formatModalityBadgeLabel(item.modality);
       const fourthCol = mode === 'translator'
         ? escapeHtml(item.teacher || '—')
         : escapeHtml(getTeacherTranslatorStatusDisplay(item));
@@ -1960,8 +2304,8 @@ function buildDayGroupedPrintHtml(sortedList, mode) {
       return `
         <tr>
           <td style="width: 24%; font-weight: 700;">${escapeHtml(item.timeRange || item.time)}</td>
-          <td style="width: 32%;">${escapeHtml(item.name)}</td>
-          <td style="width: 16%;">${modalityLabel}</td>
+          <td style="width: 28%;">${escapeHtml(item.name)}</td>
+          <td style="width: 20%;">${modalityLabel}</td>
           <td style="width: 28%;">${fourthCol}</td>
         </tr>
       `;
@@ -1974,8 +2318,8 @@ function buildDayGroupedPrintHtml(sortedList, mode) {
           <thead>
             <tr>
               <th style="width: 24%;">Time Slot</th>
-              <th style="width: 32%;">Conference Name</th>
-              <th style="width: 16%;">Meeting Type</th>
+              <th style="width: 28%;">Conference Name</th>
+              <th style="width: 20%;">Meeting Type</th>
               <th style="width: 28%;">${fourthHeader}</th>
             </tr>
           </thead>
@@ -2084,8 +2428,8 @@ function renderOtherStaffTeacherDetail(teacherName) {
   }
 
   const rowsHtml = sorted.map((c) => {
-    const modalityLabel = c.modality === 'remote' ? 'Remote' : 'In-Person';
-    const modalityClass = c.modality === 'remote' ? 'remote' : 'in-person';
+    const modalityLabel = formatModalityBadgeLabel(c.modality);
+    const modalityClass = isRemoteModality(c.modality) ? 'remote' : 'in-person';
     const translatorDisplay = formatTranslatorLabel(c.translator);
 
     return `
