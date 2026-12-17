@@ -262,6 +262,31 @@ body {
   line-height: 1.5;
 }
 
+.modal-checkbox-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: -0.45rem 0 1.25rem;
+  padding: 0.65rem 0.8rem;
+  background-color: var(--warning-bg);
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #92400e;
+  cursor: pointer;
+  user-select: none;
+}
+
+.modal-checkbox-wrap input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin-top: 0.1rem;
+  accent-color: var(--navy);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .modal-actions {
   display: flex;
   flex-wrap: wrap;
@@ -561,7 +586,7 @@ body {
 
 .schedule-column-headers {
   display: grid;
-  grid-template-columns: 146px 94px 126px 102px minmax(195px, 1fr) 168px 276px;
+  grid-template-columns: 146px 94px 126px 102px minmax(195px, 1fr) 184px 276px;
   gap: 0.65rem;
   align-items: center;
   background-color: var(--navy);
@@ -580,7 +605,7 @@ body {
 
 .conference-row {
   display: grid;
-  grid-template-columns: 146px 94px 126px 102px minmax(195px, 1fr) 168px 276px;
+  grid-template-columns: 146px 94px 126px 102px minmax(195px, 1fr) 184px 276px;
   gap: 0.65rem;
   align-items: center;
   padding: 0.6rem 0.9rem;
@@ -799,6 +824,45 @@ body {
 
 .modality-option.active[data-modality="remote"] {
   background-color: var(--slate-blue);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.modality-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.3rem;
+}
+
+.remote-subtype-switch {
+  display: inline-grid;
+  grid-template-columns: auto 1fr;
+  border: 1.5px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 2px;
+  background-color: var(--accent-bg);
+}
+
+.remote-subtype-option {
+  border: none;
+  background: transparent;
+  border-radius: 999px;
+  padding: 0.26rem 0.52rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--slate-blue);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.remote-subtype-option:hover {
+  background-color: rgba(43, 108, 176, 0.1);
+}
+
+.remote-subtype-option.active {
+  background-color: var(--navy);
   color: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
@@ -1350,6 +1414,7 @@ body {
 .claimed-card-badges {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   flex-shrink: 0;
 }
@@ -1376,6 +1441,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
